@@ -1,0 +1,49 @@
+const express = require('express');
+const { all, get, run } = require('../config/database');
+const { requireAuth } = require('../middleware/auth');
+const audit = require('../middleware/audit');
+
+const router = express.Router();
+router.use(requireAuth);
+
+router.post('/', async (req, res, next) => {
+  try {
+    const title = String(req.body.title || 'VoiceLessTalk System Report').trim();
+    const content = String(req.body.content || '').trim();
+
+    if (!content) {
+      return res.status(400).json({ message: 'Report content is required.' });
+    }
+
+    const result = await run(
+      `INSERT INTO reports (user_id, title, content) VALUES (?, ?, ?)`,
+      [req.user.id, title, content]
+    );
+    await audit(req.user.id, 'create_report', 'reports', result.id, { title });
+
+    const report = await get('SELECT * FROM reports WHERE id = ?', [result.id]);
+    res.status(201).json({ report });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/', async (req, res, next) => {
+  try {
+    const params = req.user.role === 'admin' ? [] : [req.user.id];
+    const where = req.user.role === 'admin' ? '' : 'WHERE reports.user_id = ?';
+    const reports = await all(
+      `SELECT reports.*, users.name AS user_name, users.email AS user_email
+       FROM reports
+       LEFT JOIN users ON users.id = reports.user_id
+       ${where}
+       ORDER BY reports.created_at DESC`,
+      params
+    );
+    res.json({ reports });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

@@ -1,0 +1,49 @@
+const express = require('express');
+const { get, all } = require('../config/database');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
+
+const router = express.Router();
+router.use(requireAuth, requireAdmin);
+
+router.get('/stats', async (req, res, next) => {
+  try {
+    const users = await get(`SELECT COUNT(*) AS total_users,
+                                    SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS total_admins,
+                                    SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) AS blocked_users
+                             FROM users`);
+    const logs = await get(`SELECT COUNT(*) AS total_logs,
+                                   ROUND(AVG(confidence), 2) AS avg_confidence,
+                                   ROUND(AVG(mouth_ratio), 4) AS avg_mouth_ratio
+                            FROM session_logs`);
+    const today = await get(`SELECT COUNT(*) AS logs_today
+                             FROM session_logs
+                             WHERE date(created_at) = date('now')`);
+    const phrases = await get(`SELECT COUNT(*) AS total_phrases,
+                                      SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS active_phrases
+                               FROM phrases`);
+    const messages = await get(`SELECT COUNT(*) AS total_messages,
+                                       SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS new_messages
+                                FROM contact_messages`);
+
+    res.json({ users, logs, today, phrases, messages });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/activity', async (req, res, next) => {
+  try {
+    const activity = await all(
+      `SELECT audit_logs.*, users.name AS user_name, users.email AS user_email
+       FROM audit_logs
+       LEFT JOIN users ON users.id = audit_logs.user_id
+       ORDER BY audit_logs.created_at DESC
+       LIMIT 50`
+    );
+    res.json({ activity });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

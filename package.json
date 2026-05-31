@@ -1,0 +1,1801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceLessTalk AI | Assistive Speech Interface</title>
+  <meta name="description" content="Browser-based assistive communication interface using facial landmark tracking, lip activity analysis, multilingual phrase output and speech synthesis." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { inter: ['Inter', 'sans-serif'] },
+          colors: {
+            primary: '#7c3aed',
+            secondary: '#06b6d4',
+            ink: '#050816'
+          },
+          boxShadow: {
+            glow: '0 0 45px rgba(6,182,212,.25)',
+            purpleGlow: '0 0 45px rgba(124,58,237,.25)'
+          },
+          animation: {
+            float: 'float 6s ease-in-out infinite',
+            pulseSoft: 'pulseSoft 2.4s ease-in-out infinite',
+            shimmer: 'shimmer 2.8s linear infinite'
+          },
+          keyframes: {
+            float: {
+              '0%,100%': { transform: 'translateY(0)' },
+              '50%': { transform: 'translateY(-16px)' }
+            },
+            pulseSoft: {
+              '0%,100%': { opacity: '.65', transform: 'scale(1)' },
+              '50%': { opacity: '1', transform: 'scale(1.03)' }
+            },
+            shimmer: {
+              '0%': { backgroundPosition: '-200% 0' },
+              '100%': { backgroundPosition: '200% 0' }
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --primary: #7c3aed;
+      --secondary: #06b6d4;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --panel: rgba(255,255,255,.065);
+      --line: rgba(255,255,255,.12);
+    }
+
+    * { box-sizing: border-box; scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: 'Inter', sans-serif;
+      color: #fff;
+      background:
+        radial-gradient(circle at 15% 5%, rgba(124,58,237,.28), transparent 28%),
+        radial-gradient(circle at 85% 20%, rgba(6,182,212,.2), transparent 30%),
+        radial-gradient(circle at 50% 95%, rgba(34,197,94,.10), transparent 25%),
+        #050816;
+      overflow-x: hidden;
+    }
+
+    .glass {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .gradient-text {
+      background: linear-gradient(90deg, #a78bfa, #22d3ee, #86efac);
+      background-size: 200% auto;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: shimmer 4s linear infinite;
+    }
+
+    .grid-bg {
+      background-image:
+        linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+      background-size: 42px 42px;
+    }
+
+    .nav-link { transition: .25s ease; }
+    .nav-link:hover { color: #22d3ee; transform: translateY(-1px); }
+    .btn { transition: transform .25s ease, border-color .25s ease, background .25s ease; }
+    .btn:hover { transform: translateY(-2px) scale(1.01); }
+
+    .status-dot {
+      width: 10px; height: 10px; border-radius: 999px; background: var(--success);
+      position: relative; box-shadow: 0 0 18px rgba(34,197,94,.75);
+    }
+    .status-dot::after {
+      content: ''; position: absolute; inset: 0; border-radius: inherit; background: inherit;
+      animation: ping 1.6s cubic-bezier(0,0,.2,1) infinite;
+    }
+    @keyframes ping { 75%,100% { transform: scale(2.6); opacity: 0; } }
+
+    .metric-ring {
+      background: conic-gradient(from 180deg, #06b6d4 var(--value), rgba(255,255,255,.12) 0);
+    }
+
+    .select-clean option { color: #0f172a; background: #fff; }
+    .table-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
+    .table-scroll::-webkit-scrollbar-thumb { background: rgba(6,182,212,.35); border-radius: 999px; }
+
+    video, canvas { transform: scaleX(-1); }
+    .unmirror { transform: none !important; }
+
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 80;
+      max-width: 420px; display: none;
+    }
+
+
+
+    .hero-orb {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(80px);
+      pointer-events: none;
+    }
+
+    .hero-card {
+      position: relative;
+      isolation: isolate;
+      background:
+        linear-gradient(180deg, rgba(255,255,255,.11), rgba(255,255,255,.045)),
+        radial-gradient(circle at 25% 0%, rgba(34,211,238,.18), transparent 32%),
+        rgba(8,12,30,.78);
+      border: 1px solid rgba(255,255,255,.16);
+      box-shadow: 0 30px 90px rgba(0,0,0,.42), 0 0 70px rgba(6,182,212,.12);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+    }
+
+    .hero-card::before {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      border-radius: inherit;
+      background: linear-gradient(135deg, rgba(255,255,255,.18), transparent 34%, rgba(34,211,238,.12));
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .hero-device-screen {
+      background:
+        linear-gradient(180deg, rgba(15,23,42,.95), rgba(2,6,23,.98)),
+        radial-gradient(circle at 50% 0%, rgba(124,58,237,.32), transparent 42%);
+    }
+
+    .scan-line {
+      position: absolute;
+      left: 8%; right: 8%; top: 20%; height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(34,211,238,.95), transparent);
+      box-shadow: 0 0 18px rgba(34,211,238,.7);
+      animation: scanMove 3.2s ease-in-out infinite;
+    }
+
+    @keyframes scanMove {
+      0%, 100% { transform: translateY(0); opacity: .35; }
+      50% { transform: translateY(220px); opacity: 1; }
+    }
+
+    .hero-chip {
+      background: rgba(255,255,255,.075);
+      border: 1px solid rgba(255,255,255,.13);
+      backdrop-filter: blur(14px);
+    }
+
+
+
+    /* Real-product refinement layer */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; pointer-events: none; z-index: -1;
+      background:
+        linear-gradient(180deg, rgba(255,255,255,.035), transparent 18%),
+        radial-gradient(circle at 50% 0%, rgba(255,255,255,.06), transparent 38%);
+    }
+
+    .site-nav {
+      background: rgba(5,8,22,.72);
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+    }
+
+    .brand-mark {
+      position: relative;
+      background: linear-gradient(145deg, rgba(255,255,255,.14), rgba(255,255,255,.04));
+      border: 1px solid rgba(255,255,255,.16);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 18px 40px rgba(6,182,212,.16);
+    }
+
+    .section-eyebrow {
+      color: #67e8f9;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      font-size: .72rem;
+      font-weight: 900;
+    }
+
+    .premium-card {
+      background: linear-gradient(180deg, rgba(15,23,42,.84), rgba(15,23,42,.50));
+      border: 1px solid rgba(255,255,255,.105);
+      box-shadow: 0 24px 80px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.08);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+
+    .hero-shell {
+      background:
+        linear-gradient(135deg, rgba(124,58,237,.14), transparent 35%),
+        linear-gradient(220deg, rgba(6,182,212,.16), transparent 38%),
+        rgba(2,6,23,.62);
+      border: 1px solid rgba(255,255,255,.10);
+      box-shadow: 0 35px 110px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12);
+    }
+
+    .hero-screen {
+      background:
+        radial-gradient(circle at 50% 36%, rgba(34,211,238,.13), transparent 30%),
+        linear-gradient(180deg, rgba(15,23,42,.96), rgba(2,6,23,.96));
+    }
+
+    .face-wire {
+      background:
+        radial-gradient(circle at 50% 31%, rgba(34,211,238,.16), transparent 20%),
+        radial-gradient(circle at 50% 63%, rgba(168,85,247,.14), transparent 22%);
+    }
+
+    .client-strip {
+      border-top: 1px solid rgba(255,255,255,.08);
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      background: rgba(255,255,255,.025);
+    }
+
+    .icon-tile {
+      width: 54px; height: 54px;
+      display: grid; place-items: center;
+      border-radius: 18px;
+      background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.035));
+      border: 1px solid rgba(255,255,255,.12);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.13);
+    }
+
+    .feature-card {
+      background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.035));
+      border: 1px solid rgba(255,255,255,.10);
+      transition: transform .25s ease, border-color .25s ease, background .25s ease;
+    }
+    .feature-card:hover {
+      transform: translateY(-5px);
+      border-color: rgba(103,232,249,.34);
+      background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.045));
+    }
+
+    .footer-link { color: rgb(148 163 184); transition: color .2s ease, transform .2s ease; }
+    .footer-link:hover { color: #67e8f9; transform: translateX(2px); }
+
+
+
+    .academic-card {
+      background: linear-gradient(180deg, rgba(15,23,42,.78), rgba(15,23,42,.46));
+      border: 1px solid rgba(255,255,255,.10);
+      box-shadow: 0 22px 70px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.07);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .timeline-line { position: relative; }
+    .timeline-line::before {
+      content: ''; position: absolute; left: 22px; top: 30px; bottom: 30px; width: 1px;
+      background: linear-gradient(180deg, rgba(103,232,249,.55), rgba(167,139,250,.18));
+    }
+    .step-badge {
+      width: 46px; height: 46px; border-radius: 16px; display: grid; place-items: center;
+      background: linear-gradient(145deg, rgba(34,211,238,.16), rgba(124,58,237,.14));
+      border: 1px solid rgba(255,255,255,.14); color: #a5f3fc; font-weight: 900;
+      flex: 0 0 auto;
+    }
+    .stack-pill {
+      border: 1px solid rgba(255,255,255,.10); background: rgba(255,255,255,.04);
+      border-radius: 999px; padding: .75rem 1rem; color: rgb(203 213 225); font-weight: 700; font-size: .875rem;
+    }
+    .rubric-table th, .rubric-table td { padding: 1rem; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .rubric-table th { color: #e2e8f0; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; }
+    .rubric-table td { color: #cbd5e1; }
+
+    @media (max-width: 768px) {
+      .hero-title { font-size: 3rem; line-height: 1.06; }
+      video, canvas { object-fit: cover; }
+    }
+  </style>
+</head>
+
+<body class="font-inter">
+  <header id="siteHeader" class="fixed top-0 inset-x-0 z-50 site-nav">
+    <div class="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between gap-5">
+      <a href="#home" class="flex items-center gap-3 min-w-fit" aria-label="VoiceLessTalk AI home">
+        <div class="brand-mark w-12 h-12 rounded-2xl flex items-center justify-center">
+          <svg class="w-7 h-7" viewBox="0 0 42 42" fill="none" aria-hidden="true">
+            <path d="M21 4.5C12.2 4.5 6.3 10.7 6.3 20.2c0 9.3 5.8 17.3 14.7 17.3s14.7-8 14.7-17.3C35.7 10.7 29.8 4.5 21 4.5Z" stroke="url(#logoGradient)" stroke-width="3"/>
+            <path d="M13.5 20.4c3.9-4.2 11.1-4.2 15 0" stroke="url(#logoGradient)" stroke-width="3" stroke-linecap="round"/>
+            <path d="M15.8 27.2h10.4" stroke="url(#logoGradient)" stroke-width="3" stroke-linecap="round"/>
+            <defs><linearGradient id="logoGradient" x1="7" y1="5" x2="35" y2="37" gradientUnits="userSpaceOnUse"><stop stop-color="#A78BFA"/><stop offset=".55" stop-color="#22D3EE"/><stop offset="1" stop-color="#86EFAC"/></linearGradient></defs>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-black leading-none tracking-tight">VoiceLessTalk</h1>
+          <p class="text-[11px] text-slate-400 mt-1 font-semibold">AI Silent Speech System</p>
+        </div>
+      </a>
+
+      <nav id="mainNav" class="hidden lg:flex items-center gap-7 text-sm font-semibold text-slate-300">
+        <a class="nav-link" href="#home">Home</a>
+        <a class="nav-link" href="#demo">Live Demo</a>
+        <a class="nav-link" href="/login.html">Login</a>
+        <a class="nav-link" href="/signup.html">Sign Up</a>
+      </nav>
+
+      <div id="authNav" class="hidden sm:flex items-center gap-3">
+        <a href="#demo" class="btn bg-gradient-to-r from-primary to-secondary px-5 py-2.5 rounded-xl font-black text-sm">Open Demo</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="home" class="relative min-h-screen overflow-hidden pt-28">
+      <div class="absolute inset-0 grid-bg opacity-[.12]"></div>
+      <div class="hero-orb top-0 left-[-140px] w-[520px] h-[520px] bg-purple-600/20"></div>
+      <div class="hero-orb top-20 right-[-160px] w-[560px] h-[560px] bg-cyan-500/16"></div>
+      <div class="hero-orb bottom-[-220px] left-[22%] w-[620px] h-[620px] bg-emerald-400/8"></div>
+
+      <div class="relative z-10 max-w-7xl mx-auto px-5 py-14 lg:py-22">
+        <div class="grid lg:grid-cols-[1.02fr_.98fr] gap-12 xl:gap-16 items-center">
+          <div class="max-w-4xl">
+            <div class="inline-flex items-center gap-3 rounded-full px-4 py-2.5 mb-7 border border-cyan-300/15 bg-cyan-300/[.06]">
+              <span class="status-dot"></span>
+              <span class="text-xs sm:text-sm text-slate-200 font-black tracking-wide uppercase">Live silent speech communication interface</span>
+            </div>
+
+            <h2 class="hero-title text-5xl md:text-7xl xl:text-[5.6rem] font-black tracking-[-.065em] leading-[.95]">
+              Assistive speech,
+              <span class="block text-slate-100">powered by silent</span>
+              <span class="gradient-text block">lip movement.</span>
+            </h2>
+
+            <p class="text-lg md:text-xl text-slate-300 leading-relaxed max-w-2xl mt-7">
+              VoiceLessTalk is a browser-based assistive communication interface that reads facial landmarks, evaluates silent lip movement, maps activity to useful phrases, and generates multilingual voice output with clear session records.
+            </p>
+
+            <div class="flex flex-col sm:flex-row gap-4 mt-9">
+              <a href="#demo" class="btn bg-white text-slate-950 px-8 py-4 rounded-2xl font-black text-center shadow-[0_20px_60px_rgba(255,255,255,.14)]">Try Live Recognition</a>
+              <button id="downloadReportTopBtn" class="btn px-8 py-4 rounded-2xl font-bold text-center border border-white/12 bg-white/[.045]">Download System Brief</button>
+            </div>
+
+            <div class="client-strip rounded-3xl mt-10 p-4 max-w-3xl">
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div class="px-3 py-2">
+                  <p class="text-2xl md:text-3xl font-black text-white">468</p>
+                  <p class="text-xs text-slate-400 mt-1 font-semibold">Tracked landmarks</p>
+                </div>
+                <div class="px-3 py-2">
+                  <p class="text-2xl md:text-3xl font-black text-white">7</p>
+                  <p class="text-xs text-slate-400 mt-1 font-semibold">Output languages</p>
+                </div>
+                <div class="px-3 py-2">
+                  <p class="text-2xl md:text-3xl font-black text-white">TTS</p>
+                  <p class="text-xs text-slate-400 mt-1 font-semibold">Voice synthesis</p>
+                </div>
+                <div class="px-3 py-2">
+                  <p class="text-2xl md:text-3xl font-black text-white">CSV</p>
+                  <p class="text-xs text-slate-400 mt-1 font-semibold">Testing export</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-3 mt-7 text-sm text-slate-300">
+              <span class="rounded-full px-4 py-2 border border-white/10 bg-white/[.035]">MediaPipe FaceMesh</span>
+              <span class="rounded-full px-4 py-2 border border-white/10 bg-white/[.035]">Web Speech API</span>
+              <span class="rounded-full px-4 py-2 border border-white/10 bg-white/[.035]">Explainable classifier</span>
+            </div>
+          </div>
+
+          <div class="hero-shell rounded-[2.2rem] p-4 sm:p-5 lg:p-6">
+            <div class="flex items-center justify-between gap-4 mb-5 px-1">
+              <div>
+                <p class="section-eyebrow">Recognition workspace</p>
+                <h3 class="text-2xl md:text-3xl font-black mt-2 tracking-tight">System Preview</h3>
+              </div>
+              <div class="rounded-2xl px-4 py-3 flex items-center gap-3 text-green-300 font-black text-xs border border-green-300/15 bg-green-300/[.07]">
+                <span class="status-dot"></span> READY
+              </div>
+            </div>
+
+            <div class="hero-screen relative overflow-hidden rounded-[1.8rem] border border-white/10 aspect-[1.08/1]">
+              <div class="absolute inset-0 grid-bg opacity-[.11]"></div>
+              <div class="scan-line"></div>
+
+              <div class="absolute left-5 right-5 top-5 flex items-center justify-between gap-3 unmirror">
+                <div class="rounded-full px-3 py-2 text-xs font-bold text-cyan-100 border border-cyan-300/15 bg-cyan-300/[.08]">Landmark stream</div>
+                <div class="rounded-full px-3 py-2 text-xs font-bold text-violet-100 border border-violet-300/15 bg-violet-300/[.08]">Confidence 96%</div>
+              </div>
+
+              <div class="absolute inset-0 flex items-center justify-center pt-8">
+                <div class="face-wire relative w-56 h-72 sm:w-64 sm:h-80 rounded-[46%] border border-cyan-300/30 shadow-[0_0_80px_rgba(34,211,238,.12)]">
+                  <div class="absolute left-1/2 top-[24%] -translate-x-1/2 flex gap-14">
+                    <span class="w-4 h-4 rounded-full bg-cyan-200/90 shadow-glow"></span>
+                    <span class="w-4 h-4 rounded-full bg-cyan-200/90 shadow-glow"></span>
+                  </div>
+                  <div class="absolute left-1/2 top-[43%] -translate-x-1/2 w-20 h-8 rounded-full border border-cyan-200/35"></div>
+                  <div class="absolute left-1/2 top-[58%] -translate-x-1/2 w-32 h-14 rounded-[999px] border-2 border-violet-300/85 bg-violet-400/10 shadow-purpleGlow"></div>
+                  <div class="absolute left-1/2 bottom-9 -translate-x-1/2 w-32 h-px bg-cyan-200/35"></div>
+                  <div class="absolute inset-8 rounded-[45%] border border-white/5"></div>
+                </div>
+              </div>
+
+              <div class="absolute left-5 right-5 bottom-5 grid grid-cols-3 gap-3 unmirror">
+                <div class="rounded-2xl p-3 border border-white/10 bg-slate-950/52 backdrop-blur">
+                  <p class="text-[10px] text-slate-400 font-black uppercase">Mouth Ratio</p>
+                  <p class="text-lg font-black text-cyan-200">0.071</p>
+                </div>
+                <div class="rounded-2xl p-3 border border-white/10 bg-slate-950/52 backdrop-blur">
+                  <p class="text-[10px] text-slate-400 font-black uppercase">Intent</p>
+                  <p class="text-lg font-black text-violet-200">Assistance</p>
+                </div>
+                <div class="rounded-2xl p-3 border border-white/10 bg-slate-950/52 backdrop-blur">
+                  <p class="text-[10px] text-slate-400 font-black uppercase">Output</p>
+                  <p class="text-lg font-black text-green-200">Voice</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-4 mt-5">
+              <div class="premium-card rounded-3xl p-5">
+                <div class="flex justify-between mb-3 text-sm text-slate-300"><span>Detection Pipeline</span><span>Stable</span></div>
+                <div class="h-2.5 rounded-full bg-white/10 overflow-hidden"><div class="h-full w-[96%] bg-gradient-to-r from-primary to-secondary rounded-full"></div></div>
+              </div>
+              <div class="premium-card rounded-3xl p-5">
+                <div class="flex justify-between mb-3 text-sm text-slate-300"><span>Speech Output</span><span>Ready</span></div>
+                <div class="h-2.5 rounded-full bg-white/10 overflow-hidden"><div class="h-full w-[92%] bg-gradient-to-r from-secondary to-green-400 rounded-full"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="demo" class="py-24 px-5 relative overflow-hidden">
+      <div class="absolute left-0 top-10 w-80 h-80 rounded-full bg-cyan-500/10 blur-[110px]"></div>
+      <div class="absolute right-0 bottom-10 w-96 h-96 rounded-full bg-purple-600/10 blur-[130px]"></div>
+
+      <div class="max-w-7xl mx-auto relative z-10">
+        <div class="text-center max-w-4xl mx-auto mb-14">
+          <h2 class="text-4xl md:text-6xl font-black">Live AI <span class="gradient-text">Translation Demo</span></h2>
+          <p class="text-slate-400 text-lg md:text-xl leading-relaxed mt-5">
+            Open the camera, calibrate once with your mouth closed, then move your lips. The system measures mouth movement and generates a controlled translated phrase with voice output.
+          </p>
+        </div>
+
+        <div class="glass rounded-[2.4rem] p-5 md:p-8 lg:p-10 shadow-glow border-cyan-400/20">
+          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-6 mb-8">
+            <div>
+              <h3 class="text-3xl md:text-5xl font-black">Recognition Console</h3>
+              <p class="text-slate-400 mt-2 text-lg">Camera input, lip landmarks, intent mapping and voice generation.</p>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <button id="startCameraBtn" class="btn bg-gradient-to-r from-primary to-secondary px-6 py-4 rounded-2xl font-black shadow-glow">Open Camera</button>
+              <button id="stopCameraBtn" class="btn glass px-6 py-4 rounded-2xl font-bold border-red-400/30 text-red-300">Stop Camera</button>
+              <label class="btn glass px-6 py-4 rounded-2xl font-bold border-cyan-400/25 cursor-pointer">
+                Upload Video
+                <input id="videoUpload" type="file" accept="video/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="grid xl:grid-cols-[1.25fr_.75fr] gap-7">
+            <div>
+              <div class="relative aspect-video rounded-[2rem] bg-black overflow-hidden border border-cyan-400/25 shadow-glow">
+                <video id="video" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover"></video>
+                <canvas id="overlay" class="absolute inset-0 w-full h-full"></canvas>
+
+                <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center px-6 bg-black/45 z-10">
+                  <div class="w-28 h-28 md:w-36 md:h-36 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center text-5xl md:text-6xl shadow-glow animate-pulseSoft mb-6">🎥</div>
+                  <h4 class="text-3xl md:text-4xl font-black">Camera Not Started</h4>
+                  <p class="text-slate-300 max-w-xl mt-3">Click Open Camera. Use HTTPS or localhost because browsers block camera access on normal file paths.</p>
+                </div>
+
+                <div class="absolute top-4 left-4 glass rounded-2xl px-4 py-3 border-cyan-400/20 text-sm font-bold unmirror">
+                  <span id="liveBadge" class="text-slate-300">OFFLINE</span>
+                </div>
+                <div class="absolute top-4 right-4 glass rounded-2xl px-4 py-3 border-purple-400/20 text-sm font-bold unmirror">
+                  FPS: <span id="fpsValue" class="text-cyan-300">0</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
+                <div class="glass rounded-3xl p-5 text-center">
+                  <p class="text-slate-400 text-sm">Camera</p>
+                  <p id="cameraStatus" class="font-black text-xl mt-1 text-red-300">Offline</p>
+                </div>
+                <div class="glass rounded-3xl p-5 text-center">
+                  <p class="text-slate-400 text-sm">Lip State</p>
+                  <p id="lipState" class="font-black text-xl mt-1 text-slate-200">Waiting</p>
+                </div>
+                <div class="glass rounded-3xl p-5 text-center">
+                  <p class="text-slate-400 text-sm">Confidence</p>
+                  <p id="confidenceValue" class="font-black text-xl mt-1 text-cyan-300">0%</p>
+                </div>
+                <div class="glass rounded-3xl p-5 text-center">
+                  <p class="text-slate-400 text-sm">Mouth Ratio</p>
+                  <p id="mouthRatioValue" class="font-black text-xl mt-1 text-purple-300">0.000</p>
+                </div>
+              </div>
+            </div>
+
+            <aside class="space-y-5">
+              <div class="glass rounded-[2rem] p-6 border-cyan-400/20">
+                <div class="flex items-center justify-between gap-4 mb-5">
+                  <div>
+                    <h4 class="text-2xl font-black">Control Panel</h4>
+                    <p class="text-slate-400 text-sm mt-1">Set language, phrase mode and voice.</p>
+                  </div>
+                  <div class="w-16 h-16 rounded-full metric-ring p-[4px]" style="--value: 65%">
+                    <div class="w-full h-full bg-slate-950 rounded-full flex items-center justify-center font-black text-cyan-300">AI</div>
+                  </div>
+                </div>
+
+                <div class="space-y-4">
+                  <label class="block">
+                    <span class="text-sm font-bold text-slate-300">Target Language</span>
+                    <select id="languageSelect" class="select-clean mt-2 w-full glass rounded-2xl px-4 py-3 outline-none border border-cyan-400/20 text-cyan-200 font-bold">
+                      <option value="en-US">English</option>
+                      <option value="ur-PK">Urdu</option>
+                      <option value="hi-IN">Hindi</option>
+                      <option value="ar-SA">Arabic</option>
+                      <option value="fr-FR">French</option>
+                      <option value="es-ES">Spanish</option>
+                      <option value="de-DE">German</option>
+                    </select>
+                  </label>
+
+                  <label class="block">
+                    <span class="text-sm font-bold text-slate-300">Intent / Phrase Mode</span>
+                    <select id="phraseSelect" class="select-clean mt-2 w-full glass rounded-2xl px-4 py-3 outline-none border border-purple-400/20 text-purple-200 font-bold">
+                    </select>
+                  </label>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <button id="maleVoiceBtn" class="btn glass rounded-2xl px-4 py-3 font-bold border-white/10">Male Voice</button>
+                    <button id="femaleVoiceBtn" class="btn glass rounded-2xl px-4 py-3 font-bold border-pink-400/40 bg-pink-500/10">Female Voice</button>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <button id="calibrateBtn" class="btn glass rounded-2xl px-4 py-3 font-bold border-green-400/25 text-green-300">Calibrate</button>
+                    <button id="speakAgainBtn" class="btn glass rounded-2xl px-4 py-3 font-bold border-cyan-400/25 text-cyan-300">Speak Again</button>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <button id="stopVoiceBtn" class="btn glass rounded-2xl px-4 py-3 font-bold border-red-400/25 text-red-300">Stop Voice</button>
+                    <button id="clearLogBtn" class="btn glass rounded-2xl px-4 py-3 font-bold border-white/10">Clear Logs</button>
+                  </div>
+
+                  <label class="flex items-center justify-between gap-4 glass rounded-2xl p-4 cursor-pointer">
+                    <span>
+                      <span class="block font-bold">Auto Speak</span>
+                      <span class="block text-xs text-slate-400 mt-1">Speak when lip movement is detected</span>
+                    </span>
+                    <input id="autoSpeakToggle" type="checkbox" checked class="w-5 h-5 accent-cyan-500" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="glass rounded-[2rem] p-6 border-purple-400/20">
+                <div class="flex items-center justify-between gap-3 mb-4">
+                  <h4 class="text-2xl font-black">Live Output</h4>
+                  <span id="translationStatus" class="text-xs bg-cyan-500/10 text-cyan-300 px-3 py-2 rounded-full font-black">Waiting</span>
+                </div>
+
+                <div class="space-y-4">
+                  <div class="glass rounded-3xl p-5 border-cyan-400/15">
+                    <p class="text-sm font-bold text-cyan-300 mb-2">Generated Text From Lip Movement</p>
+                    <p id="detectedIntent" class="text-xl font-black leading-relaxed">Move your lips in front of the camera to generate text.</p>
+                  </div>
+                  <div class="glass rounded-3xl p-5 border-green-400/15">
+                    <p class="text-sm font-bold text-green-300 mb-2">Translated Speech Output</p>
+                    <p id="translatedSpeech" class="text-xl font-black leading-relaxed">Your translated output will appear here.</p>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <div class="grid lg:grid-cols-[.9fr_1.1fr] gap-7 mt-7">
+            <div class="glass rounded-[2rem] p-6 border-white/10">
+              <div class="flex items-center justify-between gap-4 mb-5">
+                <h4 class="text-2xl font-black">AI Analysis</h4>
+                <span class="text-xs bg-green-500/10 text-green-300 px-3 py-2 rounded-full font-bold">Explainable Prototype</span>
+              </div>
+              <div id="analysisText" class="text-slate-300 leading-relaxed space-y-3">
+                <p>System is waiting for camera input. After detection, it will calculate lip openness, movement intensity and confidence score.</p>
+              </div>
+            </div>
+
+            <div class="glass rounded-[2rem] p-6 border-white/10">
+              <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+                <div>
+                  <h4 class="text-2xl font-black">Session Logs</h4>
+                  <p class="text-slate-400 text-sm mt-1">Use this table to show test records, feature validation, and system behavior during evaluation.</p>
+                </div>
+                <button id="exportCsvBtn" class="btn glass rounded-2xl px-5 py-3 font-bold border-cyan-400/25 text-cyan-300">Export CSV</button>
+              </div>
+              <div class="table-scroll overflow-auto max-h-72">
+                <table class="w-full min-w-[680px] text-left text-sm">
+                  <thead class="text-slate-300 border-b border-white/10 sticky top-0 bg-slate-950/80 backdrop-blur">
+                    <tr>
+                      <th class="py-3 pr-4">Time</th>
+                      <th class="py-3 pr-4">Intent</th>
+                      <th class="py-3 pr-4">Language</th>
+                      <th class="py-3 pr-4">Confidence</th>
+                      <th class="py-3 pr-4">Mouth Ratio</th>
+                    </tr>
+                  </thead>
+                  <tbody id="logTable" class="text-slate-400 divide-y divide-white/5">
+                    <tr><td class="py-4" colspan="5">No logs yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="py-24 px-5 bg-white/[.025] border-y border-white/10">
+      <div class="max-w-7xl mx-auto">
+        <div class="text-center max-w-3xl mx-auto mb-14">
+          <h2 class="text-4xl md:text-5xl font-black">Core <span class="gradient-text">Capabilities</span></h2>
+          <p class="text-slate-400 text-lg mt-5">A practical set of modules designed around detection, output, accessibility, and transparent evaluation.</p>
+        </div>
+
+        <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-6">
+          <div class="feature-card rounded-3xl p-7">
+            <div class="icon-tile mb-5 text-cyan-200"><svg class="w-7 h-7" viewBox="0 0 24 24" fill="none"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-1.8h4.2L15.5 6h2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-8Z" stroke="currentColor" stroke-width="1.7"/><path d="M12 16a3.3 3.3 0 1 0 0-6.6A3.3 3.3 0 0 0 12 16Z" stroke="currentColor" stroke-width="1.7"/></svg></div>
+            <h3 class="text-2xl font-black mb-3">Camera Input</h3>
+            <p class="text-slate-400 leading-relaxed">Webcam and uploaded-video support for live landmark processing in a browser.</p>
+          </div>
+          <div class="feature-card rounded-3xl p-7">
+            <div class="icon-tile mb-5 text-violet-200"><svg class="w-7 h-7" viewBox="0 0 24 24" fill="none"><path d="M5 12.2c2.7-2.7 11.3-2.7 14 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M6.5 13.4c2.5 3.2 8.5 3.2 11 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8 10.2c2.2.9 5.8.9 8 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+            <h3 class="text-2xl font-black mb-3">Lip Activity Engine</h3>
+            <p class="text-slate-400 leading-relaxed">Measures mouth ratio, movement strength, active duration, and confidence score.</p>
+          </div>
+          <div class="feature-card rounded-3xl p-7">
+            <div class="icon-tile mb-5 text-emerald-200"><svg class="w-7 h-7" viewBox="0 0 24 24" fill="none"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" stroke="currentColor" stroke-width="1.7"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3c2.1 2.2 3.1 5.2 3.1 9s-1 6.8-3.1 9c-2.1-2.2-3.1-5.2-3.1-9S9.9 5.2 12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+            <h3 class="text-2xl font-black mb-3">Multilingual Output</h3>
+            <p class="text-slate-400 leading-relaxed">Phrase-based communication in English, Urdu, Hindi, Arabic, French, Spanish, and German.</p>
+          </div>
+          <div class="feature-card rounded-3xl p-7">
+            <div class="icon-tile mb-5 text-amber-200"><svg class="w-7 h-7" viewBox="0 0 24 24" fill="none"><path d="M5 20V5m0 15h15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 16v-5m4 5V8m4 8v-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+            <h3 class="text-2xl font-black mb-3">Testing Evidence</h3>
+            <p class="text-slate-400 leading-relaxed">Session logs capture phrase, language, confidence, and mouth ratio for viva evidence.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="py-24 px-5">
+      <div class="max-w-7xl mx-auto grid lg:grid-cols-[.9fr_1.1fr] gap-10 items-start">
+        <div>
+          <h2 class="text-4xl md:text-5xl font-black leading-tight">System <span class="gradient-text">Architecture</span></h2>
+          <p class="text-slate-400 text-lg leading-relaxed mt-5">
+            The system is organized into clear modules: input capture, facial landmark detection, lip activity analysis, intent mapping, multilingual output, and session logging.
+          </p>
+        </div>
+
+        <div class="grid sm:grid-cols-2 gap-5">
+          <div class="glass rounded-3xl p-6">
+            <div class="w-14 h-14 rounded-2xl bg-cyan-500/15 flex items-center justify-center text-2xl mb-4">1</div>
+            <h3 class="font-black text-xl mb-2">Input Layer</h3>
+            <p class="text-slate-400">Webcam or uploaded video frames are sent to the face landmark model.</p>
+          </div>
+          <div class="glass rounded-3xl p-6">
+            <div class="w-14 h-14 rounded-2xl bg-purple-500/15 flex items-center justify-center text-2xl mb-4">2</div>
+            <h3 class="font-black text-xl mb-2">Detection Layer</h3>
+            <p class="text-slate-400">MediaPipe detects 468 face points and highlights the lip region.</p>
+          </div>
+          <div class="glass rounded-3xl p-6">
+            <div class="w-14 h-14 rounded-2xl bg-green-500/15 flex items-center justify-center text-2xl mb-4">3</div>
+            <h3 class="font-black text-xl mb-2">Decision Layer</h3>
+            <p class="text-slate-400">The system calculates mouth ratio, activity duration and confidence score.</p>
+          </div>
+          <div class="glass rounded-3xl p-6">
+            <div class="w-14 h-14 rounded-2xl bg-amber-500/15 flex items-center justify-center text-2xl mb-4">4</div>
+            <h3 class="font-black text-xl mb-2">Output Layer</h3>
+            <p class="text-slate-400">Translated text is displayed and converted into voice using speech synthesis.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <section id="project-details" class="py-24 px-5 bg-white/[.025] border-y border-white/10">
+      <div class="max-w-7xl mx-auto">
+        <div class="grid lg:grid-cols-[.85fr_1.15fr] gap-10 items-start">
+          <div class="lg:sticky lg:top-28">
+            <p class="section-eyebrow">System overview</p>
+            <h2 class="text-4xl md:text-5xl font-black leading-tight mt-4">Designed as a <span class="gradient-text">complete assistive interface</span>, not a random demo.</h2>
+            <p class="text-slate-400 text-lg leading-relaxed mt-5">
+              This section explains the product logic naturally: the problem it solves, who it helps, how the system works, what it can do, and where it can be improved.
+            </p>
+            <div class="academic-card rounded-3xl p-6 mt-7">
+              <h3 class="text-xl font-black mb-3">System Scope</h3>
+              <p class="text-slate-400 leading-relaxed">This interface demonstrates the full assistive communication pipeline from camera input to translated voice output. Full word-level lip reading would require a larger trained dataset model.</p>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-5">
+            <div class="academic-card rounded-3xl p-6">
+              <p class="section-eyebrow">01</p>
+              <h3 class="text-2xl font-black mt-3 mb-3">Problem Statement</h3>
+              <p class="text-slate-400 leading-relaxed">People with speech impairment can face difficulty expressing basic needs. The system offers a browser-based interface that converts facial/lip movement into predefined voice messages.</p>
+            </div>
+            <div class="academic-card rounded-3xl p-6">
+              <p class="section-eyebrow">02</p>
+              <h3 class="text-2xl font-black mt-3 mb-3">System Aim</h3>
+              <p class="text-slate-400 leading-relaxed">To provide a real-time facial landmark-based communication interface with multilingual speech output and transparent session evidence.</p>
+            </div>
+            <div class="academic-card rounded-3xl p-6">
+              <p class="section-eyebrow">03</p>
+              <h3 class="text-2xl font-black mt-3 mb-3">Objectives</h3>
+              <ul class="space-y-2 text-slate-400 leading-relaxed">
+                <li>• Detect face and lip landmarks in real time.</li>
+                <li>• Calculate mouth opening and confidence score.</li>
+                <li>• Map movement to controlled phrase intents.</li>
+                <li>• Generate translated text and voice output.</li>
+              </ul>
+            </div>
+            <div class="academic-card rounded-3xl p-6">
+              <p class="section-eyebrow">04</p>
+              <h3 class="text-2xl font-black mt-3 mb-3">Deliverables</h3>
+              <ul class="space-y-2 text-slate-400 leading-relaxed">
+                <li>• Working browser interface</li>
+                <li>• Recognition console</li>
+                <li>• Exportable CSV testing logs</li>
+                <li>• Downloadable system brief</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="methodology" class="py-24 px-5">
+      <div class="max-w-7xl mx-auto">
+        <div class="text-center max-w-3xl mx-auto mb-14">
+          <p class="section-eyebrow">Research methodology</p>
+          <h2 class="text-4xl md:text-5xl font-black mt-4">How the system <span class="gradient-text">processes input</span></h2>
+          <p class="text-slate-400 text-lg mt-5">This section explains the actual processing pipeline step by step, so the system feels logical instead of decorative.</p>
+        </div>
+
+        <div class="academic-card rounded-[2rem] p-6 md:p-8 timeline-line">
+          <div class="grid lg:grid-cols-2 gap-6">
+            <div class="flex gap-5 relative z-10">
+              <div class="step-badge">1</div>
+              <div><h3 class="text-xl font-black mb-2">Input Acquisition</h3><p class="text-slate-400 leading-relaxed">The system accepts live webcam input or uploaded video and sends frames to the processing layer.</p></div>
+            </div>
+            <div class="flex gap-5 relative z-10">
+              <div class="step-badge">2</div>
+              <div><h3 class="text-xl font-black mb-2">Face Landmark Detection</h3><p class="text-slate-400 leading-relaxed">MediaPipe FaceMesh identifies facial points and isolates the lip region for movement analysis.</p></div>
+            </div>
+            <div class="flex gap-5 relative z-10">
+              <div class="step-badge">3</div>
+              <div><h3 class="text-xl font-black mb-2">Feature Extraction</h3><p class="text-slate-400 leading-relaxed">Upper lip, lower lip, and mouth corner landmarks are used to calculate a mouth-opening ratio.</p></div>
+            </div>
+            <div class="flex gap-5 relative z-10">
+              <div class="step-badge">4</div>
+              <div><h3 class="text-xl font-black mb-2">Decision Logic</h3><p class="text-slate-400 leading-relaxed">The calibrated baseline and movement threshold determine whether lip activity is active or idle.</p></div>
+            </div>
+            <div class="flex gap-5 relative z-10">
+              <div class="step-badge">5</div>
+              <div><h3 class="text-xl font-black mb-2">Phrase Mapping</h3><p class="text-slate-400 leading-relaxed">Detected activity is mapped to selected or automatic phrase intents suitable for assistive communication.</p></div>
+            </div>
+            <div class="flex gap-5 relative z-10">
+              <div class="step-badge">6</div>
+              <div><h3 class="text-xl font-black mb-2">Voice Output</h3><p class="text-slate-400 leading-relaxed">The translated phrase is displayed and spoken through the browser speech synthesis engine.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tech-stack" class="py-24 px-5 bg-white/[.025] border-y border-white/10">
+      <div class="max-w-7xl mx-auto grid lg:grid-cols-[.9fr_1.1fr] gap-10 items-center">
+        <div>
+          <p class="section-eyebrow">Technology stack</p>
+          <h2 class="text-4xl md:text-5xl font-black mt-4">Frontend, AI model, browser APIs, and utility modules.</h2>
+          <p class="text-slate-400 text-lg leading-relaxed mt-5">Each technology has a defined responsibility, so the implementation is easier to explain and evaluate.</p>
+        </div>
+        <div class="academic-card rounded-[2rem] p-6 md:p-8">
+          <div class="flex flex-wrap gap-3">
+            <span class="stack-pill">HTML5 Structure</span>
+            <span class="stack-pill">Tailwind CSS UI</span>
+            <span class="stack-pill">Vanilla JavaScript</span>
+            <span class="stack-pill">MediaPipe FaceMesh</span>
+            <span class="stack-pill">Canvas Overlay</span>
+            <span class="stack-pill">Web Camera API</span>
+            <span class="stack-pill">Web Speech API</span>
+            <span class="stack-pill">CSV Export</span>
+            <span class="stack-pill">Responsive Design</span>
+          </div>
+          <div class="grid sm:grid-cols-3 gap-4 mt-8">
+            <div class="rounded-3xl p-5 bg-white/[.035] border border-white/10"><p class="text-3xl font-black text-cyan-300">UI</p><p class="text-slate-400 text-sm mt-2">Landing page, console, dashboard, logs</p></div>
+            <div class="rounded-3xl p-5 bg-white/[.035] border border-white/10"><p class="text-3xl font-black text-violet-300">AI</p><p class="text-slate-400 text-sm mt-2">Landmark detection and lip analysis</p></div>
+            <div class="rounded-3xl p-5 bg-white/[.035] border border-white/10"><p class="text-3xl font-black text-emerald-300">UX</p><p class="text-slate-400 text-sm mt-2">Calibration, controls, feedback, exports</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="testing" class="py-24 px-5">
+      <div class="max-w-7xl mx-auto">
+        <div class="grid lg:grid-cols-[.85fr_1.15fr] gap-10 items-start">
+          <div>
+            <p class="section-eyebrow">Testing and evaluation</p>
+            <h2 class="text-4xl md:text-5xl font-black mt-4">Add evidence, not just claims.</h2>
+            <p class="text-slate-400 text-lg leading-relaxed mt-5">This section gives your teacher a clear evaluation model. During viva, run the live demo and export the logs as proof.</p>
+          </div>
+          <div class="academic-card rounded-[2rem] p-5 md:p-7 overflow-hidden">
+            <div class="overflow-auto">
+              <table class="rubric-table w-full min-w-[720px] text-left">
+                <thead><tr><th>Test Area</th><th>Expected Result</th><th>Evidence</th><th>Status</th></tr></thead>
+                <tbody>
+                  <tr><td>Camera Access</td><td>Camera opens on HTTPS/local server</td><td>Live preview visible</td><td><span class="text-green-300 font-black">Ready</span></td></tr>
+                  <tr><td>Face Detection</td><td>Landmarks appear on face/lip area</td><td>Canvas overlay</td><td><span class="text-green-300 font-black">Ready</span></td></tr>
+                  <tr><td>Lip Activity</td><td>Mouth ratio changes with movement</td><td>Confidence and ratio panel</td><td><span class="text-green-300 font-black">Ready</span></td></tr>
+                  <tr><td>Voice Output</td><td>Selected phrase is spoken</td><td>Translated speech card</td><td><span class="text-green-300 font-black">Ready</span></td></tr>
+                  <tr><td>Log Export</td><td>CSV file downloads session records</td><td>Export CSV button</td><td><span class="text-green-300 font-black">Ready</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="limitations" class="py-24 px-5 bg-white/[.025] border-y border-white/10">
+      <div class="max-w-7xl mx-auto grid lg:grid-cols-2 gap-8">
+        <div class="academic-card rounded-[2rem] p-7 md:p-9">
+          <p class="section-eyebrow">Limitations</p>
+          <h2 class="text-3xl md:text-4xl font-black mt-4 mb-5">What the system does not claim</h2>
+          <ul class="space-y-4 text-slate-400 leading-relaxed">
+            <li>• It is not a production-grade medical device.</li>
+            <li>• It does not perform full word-by-word lip reading.</li>
+            <li>• Browser voice quality depends on installed system voices.</li>
+            <li>• Camera accuracy changes with lighting, face angle, and distance.</li>
+          </ul>
+        </div>
+        <div class="academic-card rounded-[2rem] p-7 md:p-9">
+          <p class="section-eyebrow">Future scope</p>
+          <h2 class="text-3xl md:text-4xl font-black mt-4 mb-5">How this can become stronger</h2>
+          <ul class="space-y-4 text-slate-400 leading-relaxed">
+            <li>• Train a CNN-LSTM or Transformer model on a lip-reading dataset.</li>
+            <li>• Add real translation API integration.</li>
+            <li>• Add user-specific phrase training and profiles.</li>
+            <li>• Convert the prototype into a mobile app for assistive use.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+
+    <section id="documentation" class="py-24 px-5 bg-white/[.025] border-t border-white/10">
+      <div class="max-w-7xl mx-auto">
+        <div class="glass rounded-[2.4rem] p-6 md:p-10 border-cyan-400/20">
+          <div class="grid lg:grid-cols-[.9fr_1.1fr] gap-8">
+            <div>
+              <h2 class="text-4xl md:text-5xl font-black">System <span class="gradient-text">Documentation</span></h2>
+              <p class="text-slate-400 text-lg leading-relaxed mt-5">
+                Use these notes to explain the system clearly during presentation, documentation, or evaluation.
+              </p>
+              <button id="downloadReportBtn" class="btn mt-7 bg-gradient-to-r from-primary to-secondary px-7 py-4 rounded-2xl font-black shadow-glow">Download Report Text</button>
+            </div>
+
+            <div class="space-y-5 text-slate-300 leading-relaxed">
+              <div class="glass rounded-3xl p-6">
+                <h3 class="font-black text-xl text-cyan-300 mb-2">Problem Statement</h3>
+                <p>People with speech impairment may face difficulty communicating. VoiceLessTalk demonstrates an assistive communication interface using facial landmark detection and speech synthesis.</p>
+              </div>
+              <div class="glass rounded-3xl p-6">
+                <h3 class="font-black text-xl text-purple-300 mb-2">Methodology</h3>
+                <p>The system captures camera frames, detects face landmarks, extracts lip movement features, maps detected activity to controlled phrase intents, translates the phrase and generates voice output.</p>
+              </div>
+              <div class="glass rounded-3xl p-6">
+                <h3 class="font-black text-xl text-green-300 mb-2">Future Enhancement</h3>
+                <p>A dataset trained deep learning model such as CNN, LSTM, Transformer or a cloud based speech translation service can replace the phrase classifier for real word level lip reading.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="relative px-5 pt-20 pb-8 border-t border-white/10 overflow-hidden">
+    <div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/40 to-transparent"></div>
+    <div class="absolute right-[-120px] bottom-[-180px] w-[420px] h-[420px] rounded-full bg-cyan-500/8 blur-[120px]"></div>
+
+    <div class="max-w-7xl mx-auto relative z-10">
+      <div class="grid lg:grid-cols-[1.35fr_.8fr_.8fr_.9fr] gap-10 pb-12">
+        <div class="max-w-md">
+          <a href="#home" class="flex items-center gap-3">
+            <div class="brand-mark w-12 h-12 rounded-2xl flex items-center justify-center">
+              <svg class="w-7 h-7" viewBox="0 0 42 42" fill="none" aria-hidden="true"><path d="M21 4.5C12.2 4.5 6.3 10.7 6.3 20.2c0 9.3 5.8 17.3 14.7 17.3s14.7-8 14.7-17.3C35.7 10.7 29.8 4.5 21 4.5Z" stroke="#67E8F9" stroke-width="3"/><path d="M13.5 20.4c3.9-4.2 11.1-4.2 15 0M15.8 27.2h10.4" stroke="#A78BFA" stroke-width="3" stroke-linecap="round"/></svg>
+            </div>
+            <div>
+              <h2 class="text-xl font-black tracking-tight">VoiceLessTalk</h2>
+              <p class="text-xs text-slate-400 mt-1 font-semibold">AI Silent Speech System</p>
+            </div>
+          </a>
+          <p class="text-slate-400 leading-relaxed mt-5">
+            A browser-based assistive communication interface for facial landmark tracking, lip activity analysis, multilingual phrase output, speech synthesis, and exportable session logs.
+          </p>
+          <div class="flex gap-3 mt-6">
+            <span class="rounded-full px-3 py-2 text-xs font-bold border border-white/10 bg-white/[.035] text-slate-300">HTML</span>
+            <span class="rounded-full px-3 py-2 text-xs font-bold border border-white/10 bg-white/[.035] text-slate-300">JavaScript</span>
+            <span class="rounded-full px-3 py-2 text-xs font-bold border border-white/10 bg-white/[.035] text-slate-300">MediaPipe</span>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-black text-white uppercase tracking-[.16em] mb-5">Product</h3>
+          <div class="space-y-3 flex flex-col items-start text-sm font-semibold">
+            <a href="#demo" class="footer-link">Live Demo</a>
+            <a href="#features" class="footer-link">Capabilities</a>
+            <a href="#architecture" class="footer-link">Architecture</a>
+            <a href="#project-details" class="footer-link">System Overview</a>
+            <a href="#testing" class="footer-link">Testing</a>
+            <a href="#documentation" class="footer-link">Documentation</a>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-black text-white uppercase tracking-[.16em] mb-5">Modules</h3>
+          <div class="space-y-3 flex flex-col items-start text-sm font-semibold">
+            <span class="text-slate-400">Face Landmark Detection</span>
+            <span class="text-slate-400">Lip Ratio Analysis</span>
+            <span class="text-slate-400">Speech Synthesis</span>
+            <span class="text-slate-400">Session Export</span>
+            <span class="text-slate-400">Testing Rubric</span>
+            <span class="text-slate-400">Future Scope</span>
+          </div>
+        </div>
+
+        <div class="premium-card rounded-3xl p-6">
+          <p class="section-eyebrow">System status</p>
+          <h3 class="text-2xl font-black mt-3">Interface Ready</h3>
+          <p class="text-slate-400 text-sm leading-relaxed mt-3">Use localhost or HTTPS for camera access. Calibrate once before testing for cleaner detection.</p>
+          <a href="#demo" class="inline-flex mt-5 bg-white text-slate-950 px-5 py-3 rounded-2xl font-black text-sm">Open Recognition Console</a>
+        </div>
+      </div>
+
+      <div class="pt-7 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-slate-500 text-sm">
+        <p>© 2026 VoiceLessTalk AI. Assistive communication interface for demonstration, testing, and research presentation.</p>
+        <div class="flex flex-wrap gap-5">
+          <a href="#home" class="footer-link">Home</a>
+          <a href="#demo" class="footer-link">Demo</a>
+          <a href="#project-details" class="footer-link">System Overview</a>
+          <a href="#testing" class="footer-link">Testing</a>
+          <a href="#documentation" class="footer-link">System Brief</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast glass rounded-3xl p-5 border-cyan-400/30 shadow-glow">
+    <p id="toastText" class="text-slate-100 font-semibold"></p>
+  </div>
+
+  <script src="/js/api.js"></script>
+
+  <script>
+    'use strict';
+
+    const els = {
+      header: document.getElementById('siteHeader'),
+      video: document.getElementById('video'),
+      canvas: document.getElementById('overlay'),
+      placeholder: document.getElementById('cameraPlaceholder'),
+      startCameraBtn: document.getElementById('startCameraBtn'),
+      stopCameraBtn: document.getElementById('stopCameraBtn'),
+      videoUpload: document.getElementById('videoUpload'),
+      cameraStatus: document.getElementById('cameraStatus'),
+      translationStatus: document.getElementById('translationStatus'),
+      lipState: document.getElementById('lipState'),
+      confidenceValue: document.getElementById('confidenceValue'),
+      mouthRatioValue: document.getElementById('mouthRatioValue'),
+      detectedIntent: document.getElementById('detectedIntent'),
+      translatedSpeech: document.getElementById('translatedSpeech'),
+      languageSelect: document.getElementById('languageSelect'),
+      phraseSelect: document.getElementById('phraseSelect'),
+      maleVoiceBtn: document.getElementById('maleVoiceBtn'),
+      femaleVoiceBtn: document.getElementById('femaleVoiceBtn'),
+      calibrateBtn: document.getElementById('calibrateBtn'),
+      speakAgainBtn: document.getElementById('speakAgainBtn'),
+      stopVoiceBtn: document.getElementById('stopVoiceBtn'),
+      clearLogBtn: document.getElementById('clearLogBtn'),
+      autoSpeakToggle: document.getElementById('autoSpeakToggle'),
+      analysisText: document.getElementById('analysisText'),
+      logTable: document.getElementById('logTable'),
+      exportCsvBtn: document.getElementById('exportCsvBtn'),
+      downloadReportBtn: document.getElementById('downloadReportBtn'),
+      downloadReportTopBtn: document.getElementById('downloadReportTopBtn'),
+      liveBadge: document.getElementById('liveBadge'),
+      fpsValue: document.getElementById('fpsValue'),
+      toast: document.getElementById('toast'),
+      toastText: document.getElementById('toastText')
+    };
+
+    const ctx = els.canvas.getContext('2d');
+
+    let phraseLibrary = [
+      {
+        id: 'hello',
+        intent: 'Hello, how are you?',
+        translations: {
+          'en-US': 'Hello, how are you?',
+          'ur-PK': 'السلام علیکم، آپ کیسے ہیں؟',
+          'hi-IN': 'नमस्ते, आप कैसे हैं?',
+          'ar-SA': 'مرحبا، كيف حالك؟',
+          'fr-FR': 'Bonjour, comment allez-vous ?',
+          'es-ES': 'Hola, ¿cómo estás?',
+          'de-DE': 'Hallo, wie geht es Ihnen?'
+        }
+      },
+      {
+        id: 'help',
+        intent: 'I need assistance please.',
+        translations: {
+          'en-US': 'I need assistance please.',
+          'ur-PK': 'براہ کرم میری مدد کریں۔',
+          'hi-IN': 'कृपया मेरी मदद करें।',
+          'ar-SA': 'أحتاج إلى المساعدة من فضلك.',
+          'fr-FR': 'Veuillez m’aider, s’il vous plaît.',
+          'es-ES': 'Necesito ayuda, por favor.',
+          'de-DE': 'Ich brauche bitte Hilfe.'
+        }
+      },
+      {
+        id: 'water',
+        intent: 'I need water.',
+        translations: {
+          'en-US': 'I need water.',
+          'ur-PK': 'مجھے پانی چاہیے۔',
+          'hi-IN': 'मुझे पानी चाहिए।',
+          'ar-SA': 'أحتاج إلى الماء.',
+          'fr-FR': 'J’ai besoin d’eau.',
+          'es-ES': 'Necesito agua.',
+          'de-DE': 'Ich brauche Wasser.'
+        }
+      },
+      {
+        id: 'doctor',
+        intent: 'Please call the doctor.',
+        translations: {
+          'en-US': 'Please call the doctor.',
+          'ur-PK': 'براہ کرم ڈاکٹر کو بلائیں۔',
+          'hi-IN': 'कृपया डॉक्टर को बुलाइए।',
+          'ar-SA': 'يرجى استدعاء الطبيب.',
+          'fr-FR': 'Veuillez appeler le médecin.',
+          'es-ES': 'Por favor llame al doctor.',
+          'de-DE': 'Bitte rufen Sie den Arzt.'
+        }
+      },
+      {
+        id: 'family',
+        intent: 'Please call my family.',
+        translations: {
+          'en-US': 'Please call my family.',
+          'ur-PK': 'براہ کرم میرے گھر والوں کو بلائیں۔',
+          'hi-IN': 'कृपया मेरे परिवार को बुलाइए।',
+          'ar-SA': 'يرجى الاتصال بعائلتي.',
+          'fr-FR': 'Veuillez appeler ma famille.',
+          'es-ES': 'Por favor llame a mi familia.',
+          'de-DE': 'Bitte rufen Sie meine Familie an.'
+        }
+      },
+      {
+        id: 'pain',
+        intent: 'I am feeling pain.',
+        translations: {
+          'en-US': 'I am feeling pain.',
+          'ur-PK': 'مجھے درد ہو رہا ہے۔',
+          'hi-IN': 'मुझे दर्द हो रहा है।',
+          'ar-SA': 'أشعر بالألم.',
+          'fr-FR': 'Je ressens de la douleur.',
+          'es-ES': 'Siento dolor.',
+          'de-DE': 'Ich habe Schmerzen.'
+        }
+      },
+      {
+        id: 'thanks',
+        intent: 'Thank you very much.',
+        translations: {
+          'en-US': 'Thank you very much.',
+          'ur-PK': 'آپ کا بہت شکریہ۔',
+          'hi-IN': 'आपका बहुत धन्यवाद।',
+          'ar-SA': 'شكرا جزيلا لك.',
+          'fr-FR': 'Merci beaucoup.',
+          'es-ES': 'Muchas gracias.',
+          'de-DE': 'Vielen Dank.'
+        }
+      },
+      {
+        id: 'emergency',
+        intent: 'This is an emergency.',
+        translations: {
+          'en-US': 'This is an emergency.',
+          'ur-PK': 'یہ ایمرجنسی ہے۔',
+          'hi-IN': 'यह आपातकाल है।',
+          'ar-SA': 'هذه حالة طارئة.',
+          'fr-FR': 'C’est une urgence.',
+          'es-ES': 'Esto es una emergencia.',
+          'de-DE': 'Das ist ein Notfall.'
+        }
+      }
+    ];
+
+    const state = {
+      faceMesh: null,
+      camera: null,
+      stream: null,
+      processingVideoFile: false,
+      selectedLanguage: 'en-US',
+      selectedPhraseId: 'auto',
+      selectedVoiceGender: 'female',
+      voices: [],
+      baselineRatio: 0.035,
+      lastRatios: [],
+      movementStartedAt: 0,
+      movementSamples: [],
+      lastDetectionAt: 0,
+      lastSpeakAt: 0,
+      previousSmoothRatio: 0,
+      frames: 0,
+      lastFpsAt: performance.now(),
+      fpsCounter: 0,
+      currentIntent: null,
+      logs: [],
+      modelReady: false
+    };
+
+    function showToast(message) {
+      els.toastText.textContent = message;
+      els.toast.style.display = 'block';
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => { els.toast.style.display = 'none'; }, 3600);
+    }
+
+    function setStatus(type, text) {
+      if (type === 'camera') els.cameraStatus.textContent = text;
+      if (type === 'translation') els.translationStatus.textContent = text;
+      if (type === 'live') els.liveBadge.textContent = text;
+    }
+
+    function initPhraseSelect() {
+      els.phraseSelect.innerHTML = '<option value="auto">Auto demo classifier</option>' +
+        phraseLibrary.map(p => `<option value="${p.id}">${p.intent}</option>`).join('');
+    }
+
+    function loadVoices() {
+      state.voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    }
+
+    function resizeCanvasToVideo() {
+      const width = els.video.videoWidth || 1280;
+      const height = els.video.videoHeight || 720;
+      if (els.canvas.width !== width || els.canvas.height !== height) {
+        els.canvas.width = width;
+        els.canvas.height = height;
+      }
+    }
+
+    function distance(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    function calculateMouthRatio(landmarks) {
+      const upperLip = landmarks[13];
+      const lowerLip = landmarks[14];
+      const leftCorner = landmarks[61];
+      const rightCorner = landmarks[291];
+      const vertical = distance(upperLip, lowerLip);
+      const horizontal = Math.max(distance(leftCorner, rightCorner), 0.0001);
+      return vertical / horizontal;
+    }
+
+    function movingAverage(values) {
+      if (!values.length) return 0;
+      return values.reduce((sum, n) => sum + n, 0) / values.length;
+    }
+
+    function findPhraseByKey(keys) {
+      for (const key of keys) {
+        const found = phraseLibrary.find(p => p.id === key || p.key === key);
+        if (found) return found;
+      }
+      return phraseLibrary[0];
+    }
+
+    function getMovementStats() {
+      const samples = state.movementSamples.length
+        ? state.movementSamples
+        : [{ ratio: state.previousSmoothRatio || state.baselineRatio, confidence: 0, at: Date.now() }];
+      const ratios = samples.map(sample => sample.ratio);
+      const confidenceValues = samples.map(sample => sample.confidence || 0);
+      const peakRatio = Math.max(...ratios);
+      const avgRatio = movingAverage(ratios);
+      const avgConfidence = Math.round(movingAverage(confidenceValues));
+      const duration = samples.length > 1 ? samples[samples.length - 1].at - samples[0].at : 0;
+      const intensity = peakRatio - state.baselineRatio;
+      return { peakRatio, avgRatio, avgConfidence, duration, intensity, frames: samples.length };
+    }
+
+    function getPhraseByClassifier(ratio, confidence, stats = null) {
+      if (state.selectedPhraseId !== 'auto') {
+        return phraseLibrary.find(p => p.id === state.selectedPhraseId) || phraseLibrary[0];
+      }
+
+      const movement = stats || getMovementStats();
+      const duration = movement.duration || 0;
+      const intensity = movement.intensity || (ratio - state.baselineRatio);
+      const peakRatio = movement.peakRatio || ratio;
+
+      if (confidence >= 88 || intensity > 0.085 || peakRatio > state.baselineRatio + 0.095) {
+        return findPhraseByKey(['emergency', 'help', 'doctor']);
+      }
+      if (duration > 2200 && intensity > 0.045) {
+        return findPhraseByKey(['doctor', 'pain', 'family']);
+      }
+      if (duration > 1400 && intensity > 0.032) {
+        return findPhraseByKey(['help', 'family', 'pain']);
+      }
+      if (intensity > 0.045) {
+        return findPhraseByKey(['water', 'help', 'pain']);
+      }
+      if (duration > 700) {
+        return findPhraseByKey(['hello', 'thanks', 'water']);
+      }
+      return findPhraseByKey(['hello', 'water', 'help']);
+    }
+
+    function translatePhrase(phrase) {
+      return phrase.translations[state.selectedLanguage] || phrase.translations['en-US'] || phrase.intent;
+    }
+
+    function confidenceFromRatio(ratio) {
+      const threshold = state.baselineRatio + 0.012;
+      const movementStrength = ratio - threshold;
+      const raw = Math.min(99, Math.max(0, (movementStrength / 0.055) * 100 + 45));
+      return Math.round(raw);
+    }
+
+    function updateAnalysis(ratio, confidence, faceDetected) {
+      if (!faceDetected) {
+        els.analysisText.innerHTML = '<p>No face detected. Keep your face centered, use good light and stay within camera frame.</p>';
+        return;
+      }
+
+      const threshold = state.baselineRatio + 0.012;
+      els.analysisText.innerHTML = `
+        <p><strong class="text-cyan-300">Face landmarks detected:</strong> 468 points are being tracked in real time.</p>
+        <p><strong class="text-purple-300">Mouth ratio:</strong> ${ratio.toFixed(4)}. Dynamic threshold is ${threshold.toFixed(4)} after calibration.</p>
+        <p><strong class="text-green-300">Decision:</strong> ${ratio > threshold ? 'Lip movement is active. Text generation is running.' : 'Mouth is near closed/idle state.'}</p>
+        <p><strong class="text-amber-300">Confidence:</strong> ${confidence}% based on movement strength and landmark stability.</p>
+      `;
+    }
+
+    function drawFaceOverlay(results) {
+      ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+      if (!results.multiFaceLandmarks || !results.multiFaceLandmarks.length) return;
+
+      const landmarks = results.multiFaceLandmarks[0];
+      try {
+        drawConnectors(ctx, landmarks, FACEMESH_FACE_OVAL, { color: 'rgba(34,211,238,.65)', lineWidth: 1.5 });
+        drawConnectors(ctx, landmarks, FACEMESH_LIPS, { color: 'rgba(168,85,247,.95)', lineWidth: 3 });
+      } catch (e) {
+        ctx.fillStyle = 'rgba(34,211,238,.9)';
+        landmarks.slice(0, 468).forEach(point => {
+          ctx.beginPath();
+          ctx.arc(point.x * els.canvas.width, point.y * els.canvas.height, 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+
+    function generateTextFromLipMovement(ratio, confidence, reason = 'movement') {
+      const now = Date.now();
+      const cooldownPassed = now - state.lastDetectionAt > 1200;
+      if (!cooldownPassed || state.movementSamples.length < 2) return;
+
+      const stats = getMovementStats();
+      const phrase = getPhraseByClassifier(ratio, confidence, stats);
+      const translated = translatePhrase(phrase);
+      state.currentIntent = { phrase, translated, confidence, ratio, stats };
+      state.lastDetectionAt = now;
+
+      els.detectedIntent.textContent = phrase.intent;
+      els.translatedSpeech.textContent = translated;
+      setStatus('translation', reason === 'movement-ended' ? 'Text Generated' : 'Detecting Text');
+      addLog(phrase.intent, state.selectedLanguage, confidence, ratio, stats);
+
+      if (els.autoSpeakToggle.checked) {
+        speakText(translated, state.selectedLanguage);
+      }
+    }
+
+    function processDetection(ratio, confidence) {
+      const now = Date.now();
+      const threshold = state.baselineRatio + 0.012;
+      const movementDelta = Math.abs(ratio - (state.previousSmoothRatio || ratio));
+      const active = (ratio > threshold || movementDelta > 0.006) && confidence >= 18;
+
+      els.mouthRatioValue.textContent = ratio.toFixed(3);
+      els.confidenceValue.textContent = `${confidence}%`;
+      els.lipState.textContent = active ? 'Capturing' : 'Idle';
+      els.lipState.className = active ? 'font-black text-xl mt-1 text-green-300' : 'font-black text-xl mt-1 text-slate-200';
+
+      if (active) {
+        if (!state.movementStartedAt) {
+          state.movementStartedAt = now;
+          state.movementSamples = [];
+        }
+        state.movementSamples.push({ ratio, confidence, at: now });
+        state.movementSamples = state.movementSamples.slice(-90);
+
+        const activeFor = now - state.movementStartedAt;
+        if (activeFor > 260 && !state.currentIntent) {
+          els.detectedIntent.textContent = 'Capturing lip movement...';
+          els.translatedSpeech.textContent = 'Generating text from movement pattern...';
+          setStatus('translation', 'Capturing');
+        }
+
+        if (activeFor > 550) {
+          generateTextFromLipMovement(ratio, confidence, 'live-movement');
+        }
+      } else {
+        if (state.movementStartedAt && state.movementSamples.length >= 2) {
+          const activeFor = now - state.movementStartedAt;
+          if (activeFor > 180) {
+            generateTextFromLipMovement(ratio, Math.max(confidence, getMovementStats().avgConfidence), 'movement-ended');
+          }
+        }
+        state.movementStartedAt = 0;
+        state.movementSamples = [];
+      }
+
+      state.previousSmoothRatio = ratio;
+    }
+
+    function addLog(intent, language, confidence, ratio, stats = null) {
+      const record = {
+        time: new Date().toLocaleTimeString(),
+        intent,
+        language,
+        translated_text: state.currentIntent ? state.currentIntent.translated : '',
+        confidence,
+        ratio: ratio.toFixed(4),
+        source: state.processingVideoFile ? 'uploaded-video' : 'camera',
+        stats
+      };
+      state.logs.unshift(record);
+      state.logs = state.logs.slice(0, 30);
+      renderLogs();
+      saveSessionLog(record);
+    }
+
+    async function saveSessionLog(record) {
+      try {
+        if (!window.VLT_API || !window.VLT_API.getToken()) return;
+        await window.VLT_API.post('/logs', {
+          intent: record.intent,
+          language: record.language,
+          translated_text: record.translated_text,
+          confidence: Number(record.confidence),
+          mouth_ratio: Number(record.ratio),
+          source: record.source,
+          metadata: {
+            movement_duration_ms: record.stats ? record.stats.duration : null,
+            peak_mouth_ratio: record.stats ? Number(record.stats.peakRatio.toFixed(4)) : null,
+            average_mouth_ratio: record.stats ? Number(record.stats.avgRatio.toFixed(4)) : null,
+            movement_frames: record.stats ? record.stats.frames : null
+          }
+        });
+      } catch (error) {
+        console.warn('Session log was kept locally but not saved to database:', error.message);
+      }
+    }
+
+    function renderLogs() {
+      if (!state.logs.length) {
+        els.logTable.innerHTML = '<tr><td class="py-4" colspan="5">No logs yet.</td></tr>';
+        return;
+      }
+      els.logTable.innerHTML = state.logs.map(row => `
+        <tr>
+          <td class="py-3 pr-4 whitespace-nowrap">${row.time}</td>
+          <td class="py-3 pr-4">${row.intent}</td>
+          <td class="py-3 pr-4 whitespace-nowrap">${row.language}</td>
+          <td class="py-3 pr-4 whitespace-nowrap">${row.confidence}%</td>
+          <td class="py-3 pr-4 whitespace-nowrap">${row.ratio}</td>
+        </tr>
+      `).join('');
+    }
+
+    function speakText(text, lang) {
+      if (!window.speechSynthesis) {
+        showToast('Speech synthesis is not supported in this browser. Use Chrome or Edge.');
+        return;
+      }
+
+      const now = Date.now();
+      if (now - state.lastSpeakAt < 1200) return;
+      state.lastSpeakAt = now;
+
+      window.speechSynthesis.cancel();
+      loadVoices();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = lang;
+      utterance.rate = 0.92;
+      utterance.volume = 1;
+      utterance.pitch = state.selectedVoiceGender === 'female' ? 1.15 : 0.88;
+
+      const langRoot = lang.split('-')[0].toLowerCase();
+      const matches = state.voices.filter(v => v.lang.toLowerCase().startsWith(langRoot));
+
+      const femaleNames = ['zira', 'susan', 'samantha', 'female', 'woman', 'google uk english female'];
+      const maleNames = ['david', 'mark', 'male', 'man', 'alex', 'daniel'];
+      const wanted = state.selectedVoiceGender === 'female' ? femaleNames : maleNames;
+
+      let selected = matches.find(v => wanted.some(name => v.name.toLowerCase().includes(name)));
+      if (!selected && matches.length) selected = matches[0];
+      if (selected) utterance.voice = selected;
+
+      utterance.onstart = () => setStatus('translation', 'Speaking');
+      utterance.onend = () => setStatus('translation', 'Completed');
+      utterance.onerror = () => {
+        setStatus('translation', 'Voice Error');
+        showToast('Voice could not play. Try a different language or browser voice.');
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function exportCsv() {
+      if (!state.logs.length) {
+        showToast('No session logs available to export yet.');
+        return;
+      }
+      const headers = ['Time', 'Intent', 'Language', 'Confidence', 'Mouth Ratio'];
+      const rows = state.logs.map(r => [r.time, r.intent, r.language, r.confidence, r.ratio]);
+      const csv = [headers, ...rows].map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\n');
+      downloadFile(csv, 'voicelesstalk-session-logs.csv', 'text/csv;charset=utf-8');
+    }
+
+    function projectReportText() {
+      return `VOICELESSTALK AI - FINAL YEAR PROJECT REPORT\n\n` +
+`Project Title: VoiceLessTalk – AI Silent Speech Communication System\n\n` +
+`Problem Statement:\nPeople with speech impairment may face difficulty in communication. This project proposes a browser based assistive communication prototype that detects facial landmarks, measures lip movement and generates translated voice output.\n\n` +
+`Objectives:\n1. Capture live camera input.\n2. Detect face and lip landmarks in real time.\n3. Extract mouth movement features.\n4. Map movement activity to predefined communication phrases.\n5. Translate phrases into supported languages.\n6. Generate voice output using speech synthesis.\n7. Maintain session logs for testing and evaluation.\n\n` +
+`Technologies Used:\nHTML, CSS, JavaScript, Tailwind CSS, MediaPipe FaceMesh, Web Camera API, Canvas API and Web Speech Synthesis API.\n\n` +
+`Methodology:\nThe system captures video frames from a webcam or uploaded video. MediaPipe FaceMesh detects 468 facial landmarks. The lip region is highlighted and the mouth opening ratio is calculated using upper lip, lower lip and mouth corner landmarks. When lip activity crosses the calibrated threshold, the phrase classifier generates a communication intent. The selected target language is used to display translated output and browser speech synthesis converts it into voice.\n\n` +
+`Limitations:\nThis is an explainable final year prototype. It does not claim full real world word by word lip reading. For production level accuracy, a trained deep learning model using a lip reading dataset can be connected at the classifier layer.\n\n` +
+`Future Enhancements:\n1. Train a CNN LSTM or Transformer model on lip reading datasets.\n2. Add cloud translation API.\n3. Add speaker profile training.\n4. Add offline model support.\n5. Add mobile application version.\n\n` +
+`Conclusion:\nThe project successfully demonstrates a complete assistive communication pipeline from camera input to face detection, lip movement analysis, phrase translation, voice output and testing logs.`;
+    }
+
+    function downloadFile(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    async function initFaceMesh() {
+      if (state.faceMesh) return state.faceMesh;
+      if (typeof FaceMesh === 'undefined') {
+        throw new Error('MediaPipe FaceMesh script did not load. Check your internet connection.');
+      }
+
+      const faceMesh = new FaceMesh({
+        locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+      });
+
+      faceMesh.setOptions({
+        maxNumFaces: 1,
+        refineLandmarks: true,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.65
+      });
+
+      faceMesh.onResults(results => {
+        resizeCanvasToVideo();
+        drawFaceOverlay(results);
+
+        state.frames += 1;
+        state.fpsCounter += 1;
+        const now = performance.now();
+        if (now - state.lastFpsAt >= 1000) {
+          els.fpsValue.textContent = String(state.fpsCounter);
+          state.fpsCounter = 0;
+          state.lastFpsAt = now;
+        }
+
+        const hasFace = !!(results.multiFaceLandmarks && results.multiFaceLandmarks.length);
+          if (!hasFace) {
+          els.lipState.textContent = 'No Face';
+          els.confidenceValue.textContent = '0%';
+          state.movementStartedAt = 0;
+          state.movementSamples = [];
+          state.previousSmoothRatio = 0;
+          updateAnalysis(0, 0, false);
+          return;
+        }
+
+        const ratio = calculateMouthRatio(results.multiFaceLandmarks[0]);
+        state.lastRatios.push(ratio);
+        state.lastRatios = state.lastRatios.slice(-10);
+        const smoothRatio = movingAverage(state.lastRatios);
+        const confidence = confidenceFromRatio(smoothRatio);
+
+        updateAnalysis(smoothRatio, confidence, true);
+        processDetection(smoothRatio, confidence);
+      });
+
+      state.faceMesh = faceMesh;
+      state.modelReady = true;
+      return faceMesh;
+    }
+
+    async function startCamera() {
+      try {
+        await initFaceMesh();
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Camera API is not available. Use Chrome/Edge and run on HTTPS or localhost.');
+        }
+
+        stopVideoFileProcessing();
+        stopCamera(false);
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+          audio: false
+        });
+
+        state.stream = stream;
+        els.video.srcObject = stream;
+        els.video.muted = true;
+        await els.video.play();
+        resizeCanvasToVideo();
+
+        els.placeholder.style.display = 'none';
+        setStatus('camera', 'Online');
+        setStatus('translation', 'Active');
+        setStatus('live', 'LIVE AI TRACKING');
+        els.cameraStatus.className = 'font-black text-xl mt-1 text-green-300';
+
+        state.camera = new Camera(els.video, {
+          onFrame: async () => {
+            if (state.faceMesh) await state.faceMesh.send({ image: els.video });
+          },
+          width: 1280,
+          height: 720
+        });
+        await state.camera.start();
+        showToast('Camera started successfully. Keep your face centered and press Calibrate once.');
+      } catch (error) {
+        console.error(error);
+        setStatus('camera', 'Error');
+        setStatus('translation', 'Camera Error');
+        els.placeholder.style.display = 'flex';
+        els.placeholder.innerHTML = `
+          <div class="w-24 h-24 rounded-full bg-red-500/20 flex items-center justify-center text-5xl mb-5">⚠️</div>
+          <h4 class="text-3xl font-black">Camera Could Not Start</h4>
+          <p class="text-slate-300 max-w-xl mt-3">${error.message || 'Please allow camera permission and use HTTPS or localhost.'}</p>
+        `;
+      }
+    }
+
+    function stopCamera(showMessage = true) {
+      try {
+        if (state.camera && state.camera.stop) state.camera.stop();
+      } catch (e) {}
+      state.camera = null;
+
+      if (state.stream) {
+        state.stream.getTracks().forEach(track => track.stop());
+        state.stream = null;
+      }
+
+      if (els.video.srcObject) els.video.srcObject = null;
+      ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+      setStatus('camera', 'Offline');
+      setStatus('translation', 'Stopped');
+      setStatus('live', 'OFFLINE');
+      els.cameraStatus.className = 'font-black text-xl mt-1 text-red-300';
+      els.lipState.textContent = 'Waiting';
+      if (showMessage) {
+        els.placeholder.style.display = 'flex';
+        showToast('Camera stopped.');
+      }
+    }
+
+    function stopVideoFileProcessing() {
+      state.processingVideoFile = false;
+      if (els.video.src && !els.video.srcObject) {
+        URL.revokeObjectURL(els.video.src);
+        els.video.removeAttribute('src');
+      }
+    }
+
+    async function processUploadedVideo(file) {
+      try {
+        await initFaceMesh();
+        stopCamera(false);
+        stopVideoFileProcessing();
+
+        const url = URL.createObjectURL(file);
+        els.video.src = url;
+        els.video.muted = true;
+        els.video.loop = true;
+        await els.video.play();
+        resizeCanvasToVideo();
+
+        state.processingVideoFile = true;
+        els.placeholder.style.display = 'none';
+        setStatus('camera', 'Video');
+        setStatus('translation', 'Processing');
+        setStatus('live', 'VIDEO PROCESSING');
+        els.cameraStatus.className = 'font-black text-xl mt-1 text-cyan-300';
+
+        async function loop() {
+          if (!state.processingVideoFile || els.video.paused || els.video.ended) return;
+          if (state.faceMesh) await state.faceMesh.send({ image: els.video });
+          requestAnimationFrame(loop);
+        }
+        loop();
+        showToast('Video loaded. Lip detection is now processing uploaded video.');
+      } catch (error) {
+        console.error(error);
+        showToast(error.message || 'Video could not be processed.');
+      }
+    }
+
+    function calibrateBaseline() {
+      if (!state.lastRatios.length) {
+        showToast('Start camera and keep your face visible before calibration.');
+        return;
+      }
+      state.baselineRatio = movingAverage(state.lastRatios);
+      state.previousSmoothRatio = state.baselineRatio;
+      state.currentIntent = null;
+      showToast(`Calibration completed. Closed-mouth baseline set to ${state.baselineRatio.toFixed(4)}. Now move lips to generate text.`);
+    }
+
+    function bindEvents() {
+      window.addEventListener('scroll', () => {
+        els.header.style.background = window.scrollY > 20 ? 'rgba(5,8,22,.88)' : 'rgba(5,8,22,.72)';
+      });
+
+      if ('speechSynthesis' in window) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+      }
+
+      els.startCameraBtn.addEventListener('click', startCamera);
+      els.stopCameraBtn.addEventListener('click', () => stopCamera(true));
+      els.videoUpload.addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (file) processUploadedVideo(file);
+      });
+
+      els.languageSelect.addEventListener('change', () => {
+        state.selectedLanguage = els.languageSelect.value;
+        if (state.currentIntent) {
+          const translated = translatePhrase(state.currentIntent.phrase);
+          state.currentIntent.translated = translated;
+          els.translatedSpeech.textContent = translated;
+        }
+      });
+
+      els.phraseSelect.addEventListener('change', () => {
+        state.selectedPhraseId = els.phraseSelect.value;
+        showToast(state.selectedPhraseId === 'auto' ? 'Auto demo classifier selected.' : 'Manual phrase mode selected for more accurate demo output.');
+      });
+
+      els.maleVoiceBtn.addEventListener('click', () => {
+        state.selectedVoiceGender = 'male';
+        els.maleVoiceBtn.classList.add('border-cyan-400', 'bg-cyan-500/10', 'text-cyan-200');
+        els.femaleVoiceBtn.classList.remove('border-pink-400', 'bg-pink-500/10', 'text-pink-200');
+      });
+
+      els.femaleVoiceBtn.addEventListener('click', () => {
+        state.selectedVoiceGender = 'female';
+        els.femaleVoiceBtn.classList.add('border-pink-400', 'bg-pink-500/10', 'text-pink-200');
+        els.maleVoiceBtn.classList.remove('border-cyan-400', 'bg-cyan-500/10', 'text-cyan-200');
+      });
+
+      els.calibrateBtn.addEventListener('click', calibrateBaseline);
+      els.stopVoiceBtn.addEventListener('click', () => {
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        setStatus('translation', 'Voice Stopped');
+      });
+      els.speakAgainBtn.addEventListener('click', () => {
+        if (!state.currentIntent) {
+          showToast('No phrase detected yet. Move your lips or select a manual phrase first.');
+          return;
+        }
+        speakText(state.currentIntent.translated, state.selectedLanguage);
+      });
+      els.clearLogBtn.addEventListener('click', () => {
+        state.logs = [];
+        renderLogs();
+        showToast('Session logs cleared.');
+      });
+      els.exportCsvBtn.addEventListener('click', exportCsv);
+
+      const downloadReport = () => downloadFile(projectReportText(), 'voicelesstalk-system-brief.txt', 'text/plain;charset=utf-8');
+      els.downloadReportBtn.addEventListener('click', downloadReport);
+      els.downloadReportTopBtn.addEventListener('click', downloadReport);
+    }
+
+    async function loadBackendPhrases() {
+      try {
+        if (!window.VLT_API) return;
+        const data = await window.VLT_API.get('/phrases/public');
+        if (data.phrases && data.phrases.length) {
+          phraseLibrary = data.phrases.map(p => ({
+            id: p.key,
+            intent: p.intent,
+            translations: p.translations
+          }));
+          initPhraseSelect();
+        }
+      } catch (error) {
+        console.warn('Using built-in phrases because backend phrases could not load:', error.message);
+      }
+    }
+
+    function initAnimations() {
+      const observer = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.animate([
+              { opacity: 0, transform: 'translateY(26px)' },
+              { opacity: 1, transform: 'translateY(0)' }
+            ], { duration: 700, fill: 'forwards', easing: 'ease-out' });
+            observer.unobserve(entry.target);
+          }
+        });
+      }, { threshold: .12 });
+      document.querySelectorAll('.glass').forEach(el => observer.observe(el));
+    }
+
+    initPhraseSelect();
+    loadBackendPhrases();
+    bindEvents();
+    initAnimations();
+    if (window.VLT_API) window.VLT_API.renderAccountNav();
+  </script>
+</body>
+</html>

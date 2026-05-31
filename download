@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign Up | VoiceLessTalk AI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/js/api.js"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-white flex items-center justify-center px-5">
+  <div class="absolute inset-0 opacity-30" style="background: radial-gradient(circle at 15% 10%, #7c3aed55, transparent 30%), radial-gradient(circle at 85% 15%, #06b6d455, transparent 35%);"></div>
+  <main class="relative w-full max-w-md rounded-[2rem] border border-white/10 bg-white/[.06] backdrop-blur-xl p-8 shadow-2xl">
+    <a href="/" class="inline-flex text-sm text-cyan-300 font-bold mb-6">← Back to Home</a>
+    <h1 class="text-4xl font-black tracking-tight">Create Account</h1>
+    <p class="text-slate-400 mt-3">Make a user profile to save your VoiceLessTalk session records.</p>
+
+    <form id="signupForm" class="space-y-4 mt-8">
+      <label class="block">
+        <span class="text-sm font-bold text-slate-300">Full Name</span>
+        <input id="name" type="text" required class="mt-2 w-full rounded-2xl bg-slate-900 border border-white/10 px-4 py-3 outline-none focus:border-cyan-400" placeholder="Your name" />
+      </label>
+      <label class="block">
+        <span class="text-sm font-bold text-slate-300">Email</span>
+        <input id="email" type="email" required class="mt-2 w-full rounded-2xl bg-slate-900 border border-white/10 px-4 py-3 outline-none focus:border-cyan-400" placeholder="you@example.com" />
+      </label>
+      <label class="block">
+        <span class="text-sm font-bold text-slate-300">Password</span>
+        <input id="password" type="password" required minlength="6" class="mt-2 w-full rounded-2xl bg-slate-900 border border-white/10 px-4 py-3 outline-none focus:border-cyan-400" placeholder="Minimum 6 characters" />
+      </label>
+      <button class="w-full rounded-2xl bg-gradient-to-r from-violet-600 to-cyan-500 px-5 py-3.5 font-black" type="submit">Sign Up</button>
+    </form>
+
+    <div id="message" class="hidden mt-5 rounded-2xl border px-4 py-3 text-sm"></div>
+    <p class="text-slate-400 text-sm mt-6">Already have an account? <a href="/login.html" class="text-cyan-300 font-bold">Login</a></p>
+  </main>
+
+  <script>
+    const form = document.getElementById('signupForm');
+    const message = document.getElementById('message');
+
+    function showMessage(text, type = 'error') {
+      message.className = `mt-5 rounded-2xl border px-4 py-3 text-sm ${type === 'success' ? 'border-green-400/30 bg-green-400/10 text-green-200' : 'border-red-400/30 bg-red-400/10 text-red-200'}`;
+      message.textContent = text;
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const btn = form.querySelector('button');
+      btn.disabled = true;
+      btn.textContent = 'Creating...';
+      try {
+        await VLT_API.signup(
+          document.getElementById('name').value,
+          document.getElementById('email').value,
+          document.getElementById('password').value
+        );
+        showMessage('Account created. Redirecting...', 'success');
+        window.location.href = '/dashboard.html';
+      } catch (error) {
+        showMessage(error.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign Up';
+      }
+    });
+  </script>
+</body>
+</html>
